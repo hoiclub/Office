@@ -271,7 +271,7 @@ private fun computeAutoRowHeightsDp(
         if (!isMultiRowMerge) {
             if (requiredH > heights[r]) heights[r] = requiredH.coerceAtMost(360f)
         } else {
-            val mergeEndRow = merged!!.endRow.coerceAtMost(sheet.rowCount - 1)
+            val mergeEndRow = merged.endRow.coerceAtMost(sheet.rowCount - 1)
             var currentSum = 0f
             for (mr in merged.startRow..mergeEndRow) currentSum += heights[mr]
             if (requiredH > currentSum) {
@@ -1445,7 +1445,7 @@ fun ExcelEditorScreen(
                                                             val spanWidthDp = (colStartXFloat[span.spanEndCol + 1] - colStartXFloat[span.spanStartCol]).dp * zoomScale
                                                             val isMultiRowMerge = span.merged != null && span.merged.endRow > span.merged.startRow
                                                             val spanHeightDp = if (isMultiRowMerge) {
-                                                                val endR = span.merged!!.endRow.coerceAtMost(sheet.rowCount - 1)
+                                                                val endR = span.merged.endRow.coerceAtMost(sheet.rowCount - 1)
                                                                 (rowTopYFloat[endR + 1] - rowTopYFloat[span.merged.startRow]).dp * zoomScale
                                                             } else {
                                                                 rh
@@ -1494,7 +1494,7 @@ fun ExcelEditorScreen(
                                                             val hPad = (3.dp * zoomScale).coerceAtLeast(1.dp)
                                                             val vPad = (1.dp * zoomScale).coerceAtLeast(0.5.dp)
                                                             val verticalOffsetInMergeDp = if (isMultiRowMerge) {
-                                                                -(rowTopYFloat[rowIdx] - rowTopYFloat[span.merged!!.startRow]).dp * zoomScale
+                                                                -(rowTopYFloat[rowIdx] - rowTopYFloat[span.merged.startRow]).dp * zoomScale
                                                             } else {
                                                                 0.dp
                                                             }
