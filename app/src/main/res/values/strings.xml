@@ -1,0 +1,23 @@
+<resources>
+    <string name="app_name">Office</string>
+    <string name="tagline_offline">Ngoại tuyến • Bảo mật cục bộ • Không đám mây</string>
+    <string name="tab_home">Trang chủ</string>
+    <string name="tab_files">Tài liệu</string>
+    <string name="tab_settings">Cài đặt</string>
+    <string name="about_creator">Hoiclub</string>
+    <string name="about_contact_email">hoiclub@gmail.com</string>
+    <string name="action_new_word">Tạo Word</string>
+    <string name="action_new_excel">Tạo Excel</string>
+    <string name="action_open_file">Mở tệp từ máy</string>
+    <string name="action_save">Lưu</string>
+    <string name="action_export">Xuất tệp</string>
+    <string name="action_print">In trực tiếp</string>
+    <string name="search_hint">Tìm tài liệu Word, Excel...</string>
+    <string name="filter_all">Tất cả</string>
+    <string name="filter_word">Word (.docx)</string>
+    <string name="filter_excel">Excel (.xlsx)</string>
+    <string name="filter_pinned">Đã ghim</string>
+    <string name="empty_docs_title">Chưa có tài liệu nào</string>
+    <string name="empty_docs_desc">Tạo tài liệu Word, bảng tính Excel mới hoặc mở tệp có sẵn trên thiết bị.</string>
+    <string name="pin_lock_title">Khóa ứng dụng bằng mã PIN</string>
+</resources>

@@ -1,0 +1,8 @@
+{
+  "name": "Office",
+  "description": "Phần mềm xem và chỉnh sửa tài liệu Word (.docx) và Excel (.xlsx) ngoại tuyến, bảo mật cục bộ, hỗ trợ xuất PDF và in trực tiếp qua LAN / Wi-Fi Direct.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
