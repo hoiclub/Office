@@ -279,6 +279,7 @@ fun PdfViewerScreen(
     val renderMutex = remember(docId) { Mutex() }
     var pdfRenderer by remember { mutableStateOf<PdfRenderer?>(null) }
     var fileDescriptor by remember { mutableStateOf<ParcelFileDescriptor?>(null) }
+    var tempPreviewFile by remember { mutableStateOf<File?>(null) }
 
     var selectionState by remember { mutableStateOf<PdfRegionSelection?>(null) }
     var translateMode by remember { mutableStateOf(PdfTranslateMode.NONE) }
@@ -311,19 +312,62 @@ fun PdfViewerScreen(
             return@LaunchedEffect
         }
         entity = loaded
-        val file = File(loaded.localPath)
-        if (!file.exists()) {
-            errorMessage = "Tệp PDF không tồn tại trên thiết bị"
-            isLoading = false
-            return@LaunchedEffect
-        }
         runCatching {
             withContext(Dispatchers.IO) {
-                val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-                val renderer = PdfRenderer(pfd)
-                fileDescriptor = pfd
-                pdfRenderer = renderer
-                pageCount = renderer.pageCount
+                var openedPfd: ParcelFileDescriptor? = null
+                var openedRenderer: PdfRenderer? = null
+                var createdTemp: File? = null
+
+                val extUri = loaded.externalUri?.takeIf { it.isNotBlank() }?.let {
+                    runCatching { android.net.Uri.parse(it) }.getOrNull()
+                }
+                if (extUri != null) {
+                    val tryDirect = runCatching {
+                        val pfd = context.contentResolver.openFileDescriptor(extUri, "r")
+                            ?: error("Không thể mở tệp PDF")
+                        try {
+                            pfd to PdfRenderer(pfd)
+                        } catch (e: Exception) {
+                            runCatching { pfd.close() }
+                            throw e
+                        }
+                    }.getOrNull()
+                    if (tryDirect != null) {
+                        openedPfd = tryDirect.first
+                        openedRenderer = tryDirect.second
+                    }
+                }
+
+                if (openedRenderer == null && loaded.localPath.isNotBlank()) {
+                    val file = File(loaded.localPath)
+                    if (file.exists()) {
+                        val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+                        openedPfd = pfd
+                        openedRenderer = PdfRenderer(pfd)
+                    }
+                }
+
+                if (openedRenderer == null && extUri != null) {
+                    val fallbackFile = File(context.cacheDir, "pdf_preview_${loaded.id}.pdf")
+                    try {
+                        context.contentResolver.openInputStream(extUri)?.use { input ->
+                            fallbackFile.outputStream().use { out -> input.copyTo(out) }
+                        } ?: error("Tệp PDF không tồn tại hoặc đã bị di chuyển")
+                        val pfd = ParcelFileDescriptor.open(fallbackFile, ParcelFileDescriptor.MODE_READ_ONLY)
+                        openedPfd = pfd
+                        openedRenderer = PdfRenderer(pfd)
+                        createdTemp = fallbackFile
+                    } catch (e: Exception) {
+                        fallbackFile.delete()
+                        throw e
+                    }
+                }
+
+                val finalRenderer = openedRenderer ?: error("Tệp PDF không tồn tại trên thiết bị")
+                fileDescriptor = openedPfd
+                pdfRenderer = finalRenderer
+                tempPreviewFile = createdTemp
+                pageCount = finalRenderer.pageCount
             }
         }.onFailure { err ->
             errorMessage = "Không thể mở tệp PDF: ${err.localizedMessage ?: "Tệp bị hỏng hoặc có mật khẩu"}"
@@ -338,6 +382,7 @@ fun PdfViewerScreen(
             pageCache.clear()
             runCatching { pdfRenderer?.close() }
             runCatching { fileDescriptor?.close() }
+            runCatching { tempPreviewFile?.delete() }
             lanPrinterManager.release()
         }
     }

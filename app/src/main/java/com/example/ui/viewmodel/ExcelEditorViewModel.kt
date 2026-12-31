@@ -11,6 +11,7 @@ import com.example.data.local.DocumentEntity
 import com.example.data.local.OfficeDatabase
 import com.example.data.local.PrinterEntity
 import com.example.data.repository.OfficeRepository
+import com.example.data.repository.SaveDocumentResult
 import com.example.domain.model.CellFormatType
 import com.example.domain.model.CellSelectionRange
 import com.example.domain.model.ExcelCell
@@ -100,10 +101,13 @@ class ExcelEditorViewModel(application: Application) : AndroidViewModel(applicat
     private val _events = MutableSharedFlow<String>()
     val events = _events.asSharedFlow()
 
+    private val _requestSaveLocation = MutableSharedFlow<Pair<String, Boolean>>()
+    val requestSaveLocation = _requestSaveLocation.asSharedFlow()
+
     private val undoStack = ArrayDeque<ExcelWorkbookModel>()
     private val redoStack = ArrayDeque<ExcelWorkbookModel>()
 
-    fun loadWorkbook(docId: String) {
+    fun loadWorkbook(docId: String, startInEditMode: Boolean? = null) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             runCatching {
@@ -116,7 +120,11 @@ class ExcelEditorViewModel(application: Application) : AndroidViewModel(applicat
                 undoStack.clear()
                 redoStack.clear()
                 val firstCellRaw = wb.sheets.firstOrNull()?.getCell(0, 0)?.rawInput.orEmpty()
-                val openInPcView = entity.externalUri != null || entity.isReadOnly
+                val openInPcView = when {
+                    entity.isReadOnly -> true
+                    startInEditMode != null -> !startInEditMode
+                    else -> entity.externalUri != null
+                }
                 _uiState.update {
                     it.copy(
                         isLoading = false,
@@ -974,7 +982,7 @@ class ExcelEditorViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    fun saveWorkbook(onSaved: () -> Unit = {}) {
+    fun saveWorkbook(exitAfterSave: Boolean = false, onSaved: () -> Unit = {}) {
         commitFormulaBarInput()
         val entity = _uiState.value.entity ?: return
         if (entity.isReadOnly) {
@@ -985,19 +993,74 @@ class ExcelEditorViewModel(application: Application) : AndroidViewModel(applicat
             _uiState.update { it.copy(isSaving = true) }
             runCatching {
                 repository.saveExcelWorkbook(entity, _uiState.value.workbook)
+            }.onSuccess { result ->
+                when (result) {
+                    is SaveDocumentResult.Saved -> {
+                        _uiState.update {
+                            it.copy(
+                                isSaving = false,
+                                entity = result.entity,
+                                hasUnsavedChanges = false
+                            )
+                        }
+                        _events.emit("Đã lưu tệp ${result.entity.fileName}")
+                        onSaved()
+                    }
+                    is SaveDocumentResult.NeedsLocationPicker -> {
+                        _uiState.update { it.copy(isSaving = false) }
+                        _events.emit(result.message)
+                        val suggested = if (entity.fileName.endsWith(".xlsx", ignoreCase = true)) {
+                            entity.fileName
+                        } else {
+                            "${_uiState.value.workbook.title}.xlsx"
+                        }
+                        _requestSaveLocation.emit(suggested to exitAfterSave)
+                    }
+                }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isSaving = false) }
+                _events.emit("Lỗi lưu bảng tính: ${err.localizedMessage ?: "Không thể ghi tệp"}")
+            }
+        }
+    }
+
+    fun requestSaveAs(exitAfterSave: Boolean = false) {
+        commitFormulaBarInput()
+        val entity = _uiState.value.entity ?: return
+        if (entity.isReadOnly) {
+            viewModelScope.launch { _events.emit("Bảng tính đang ở chế độ Chỉ đọc bảo vệ") }
+            return
+        }
+        val suggested = if (entity.fileName.endsWith(".xlsx", ignoreCase = true)) {
+            entity.fileName
+        } else {
+            "${_uiState.value.workbook.title}.xlsx"
+        }
+        viewModelScope.launch {
+            _requestSaveLocation.emit(suggested to exitAfterSave)
+        }
+    }
+
+    fun saveToUri(uri: Uri, onSaved: () -> Unit = {}) {
+        val entity = _uiState.value.entity ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSaving = true) }
+            runCatching {
+                repository.saveExcelWorkbookToUri(entity, _uiState.value.workbook, uri)
             }.onSuccess { updated ->
                 _uiState.update {
                     it.copy(
                         isSaving = false,
                         entity = updated,
+                        workbook = it.workbook.copy(title = updated.title),
                         hasUnsavedChanges = false
                     )
                 }
-                _events.emit("Đã lưu tệp ${updated.fileName}")
+                _events.emit("Đã lưu trực tiếp: ${updated.fileName}")
                 onSaved()
             }.onFailure { err ->
                 _uiState.update { it.copy(isSaving = false) }
-                _events.emit("Lỗi lưu bảng tính: ${err.localizedMessage ?: "Không thể ghi tệp"}")
+                _events.emit("Không thể lưu bảng tính: ${err.localizedMessage ?: "Lỗi ghi tệp"}")
             }
         }
     }

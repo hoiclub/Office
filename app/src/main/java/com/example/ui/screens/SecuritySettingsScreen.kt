@@ -555,9 +555,9 @@ fun SecuritySettingsScreen(
                         Icon(Icons.Rounded.CleaningServices, contentDescription = null)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text("Dọn dẹp tệp xuất tạm", style = MaterialTheme.typography.titleSmall)
+                            Text("Dọn dẹp bộ nhớ đệm", style = MaterialTheme.typography.titleSmall)
                             Text(
-                                text = "Xóa các bản sao PDF/DOCX/XLSX tạm trong bộ nhớ đệm",
+                                text = "Xóa tệp xuất tạm và ảnh nháp quét camera để tiết kiệm bộ nhớ",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

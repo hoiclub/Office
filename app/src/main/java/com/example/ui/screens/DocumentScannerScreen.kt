@@ -101,7 +101,7 @@ private enum class ScannerStep {
 fun DocumentScannerScreen(
     defaultPaperSize: PaperSizeOption,
     onBack: () -> Unit,
-    onPdfSaved: (title: String, pdfBytes: ByteArray, pageCount: Int) -> Unit,
+    onPdfSaved: (title: String, pdfBytes: ByteArray, pageCount: Int, destinationUri: Uri) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -148,6 +148,9 @@ fun DocumentScannerScreen(
     var activeRotationSteps by remember { mutableIntStateOf(0) }
     var isProcessingCapture by remember { mutableStateOf(false) }
     var isSavingPdf by remember { mutableStateOf(false) }
+    var pendingPdfBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var pendingPdfTitle by remember { mutableStateOf("") }
+    var pendingPdfPageCount by remember { mutableIntStateOf(0) }
 
     // CameraX handles
     var previewViewRef by remember { mutableStateOf<PreviewView?>(null) }
@@ -158,6 +161,32 @@ fun DocumentScannerScreen(
     var liveCorners by remember { mutableStateOf(PaperCornerDetector.defaultPointFs()) }
     var liveFrameWidth by remember { mutableIntStateOf(3) }
     var liveFrameHeight by remember { mutableIntStateOf(4) }
+
+    fun cleanupUnreferencedDraftFile(file: File?) {
+        if (file == null) return
+        if (scannedPages.none { it.sourceFile.absolutePath == file.absolutePath }) {
+            runCatching { file.delete() }
+        }
+    }
+
+    val savePdfLocationLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/pdf")
+    ) { uri: Uri? ->
+        val bytes = pendingPdfBytes
+        val title = pendingPdfTitle
+        val count = pendingPdfPageCount
+        pendingPdfBytes = null
+        pendingPdfTitle = ""
+        pendingPdfPageCount = 0
+        isSavingPdf = false
+        if (uri != null && bytes != null) {
+            onPdfSaved(title, bytes, count, uri)
+        } else if (bytes != null) {
+            scope.launch {
+                snackbarHostState.showSnackbar("Đã hủy chọn vị trí lưu — các trang quét vẫn được giữ lại.")
+            }
+        }
+    }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -343,15 +372,22 @@ fun DocumentScannerScreen(
         }, ContextCompat.getMainExecutor(context))
     }
 
+    fun handleAdjustBack() {
+        if (editingExistingIndex < 0) {
+            cleanupUnreferencedDraftFile(activeSourceFile)
+        }
+        activeSourceFile = null
+        editingExistingIndex = -1
+        step = if (scannedPages.isNotEmpty()) {
+            ScannerStep.REVIEW_PAGES
+        } else {
+            ScannerStep.CAMERA
+        }
+    }
+
     BackHandler {
         when (step) {
-            ScannerStep.ADJUST_CORNERS -> {
-                step = if (editingExistingIndex >= 0 || scannedPages.isNotEmpty()) {
-                    ScannerStep.REVIEW_PAGES
-                } else {
-                    ScannerStep.CAMERA
-                }
-            }
+            ScannerStep.ADJUST_CORNERS -> handleAdjustBack()
             ScannerStep.REVIEW_PAGES -> step = ScannerStep.CAMERA
             ScannerStep.CAMERA -> onBack()
         }
@@ -376,13 +412,7 @@ fun DocumentScannerScreen(
                         onClick = {
                             when (step) {
                                 ScannerStep.CAMERA -> onBack()
-                                ScannerStep.ADJUST_CORNERS -> {
-                                    step = if (editingExistingIndex >= 0 || scannedPages.isNotEmpty()) {
-                                        ScannerStep.REVIEW_PAGES
-                                    } else {
-                                        ScannerStep.CAMERA
-                                    }
-                                }
+                                ScannerStep.ADJUST_CORNERS -> handleAdjustBack()
                                 ScannerStep.REVIEW_PAGES -> step = ScannerStep.CAMERA
                             }
                         },
@@ -497,7 +527,7 @@ fun DocumentScannerScreen(
                                 recomputeWarpedPreview(src, activeCorners, mode, activeRotationSteps)
                             },
                             onRetakeOrCancel = {
-                                step = if (editingExistingIndex >= 0) ScannerStep.REVIEW_PAGES else ScannerStep.CAMERA
+                                handleAdjustBack()
                             },
                             onConfirmAndScanNext = { commitActivePage(moveToReview = false) },
                             onConfirmAndReview = { commitActivePage(moveToReview = true) }
@@ -550,7 +580,11 @@ fun DocumentScannerScreen(
                             }
                         },
                         onDeletePage = { index ->
+                            val removed = scannedPages.getOrNull(index)
                             scannedPages = scannedPages.toMutableList().apply { removeAt(index) }
+                            if (removed != null) {
+                                cleanupUnreferencedDraftFile(removed.sourceFile)
+                            }
                             if (scannedPages.isEmpty()) step = ScannerStep.CAMERA
                         },
                         onScanMore = { step = ScannerStep.CAMERA },
@@ -564,18 +598,24 @@ fun DocumentScannerScreen(
                             scope.launch {
                                 isSavingPdf = true
                                 try {
+                                    val cleanTitle = pdfTitle.trim().ifEmpty { "Tai_lieu_scan" }
+                                    val safeFileName = cleanTitle
+                                        .replace(Regex("[^a-zA-Z0-9\\p{L}_\\- ]"), "_")
+                                        .replace(Regex("\\s+"), "_")
+                                        .ifEmpty { "Tai_lieu_scan" }
                                     val bytes = withContext(Dispatchers.Default) {
                                         DocumentScannerEngine.createMultiPagePdfFromBitmaps(
                                             pages = scannedPages.map { it.previewBitmap },
                                             paperSize = paperSize
                                         )
                                     }
-                                    val count = scannedPages.size
-                                    onPdfSaved(pdfTitle.trim().ifEmpty { "Tai_lieu_scan" }, bytes, count)
+                                    pendingPdfBytes = bytes
+                                    pendingPdfTitle = cleanTitle
+                                    pendingPdfPageCount = scannedPages.size
+                                    savePdfLocationLauncher.launch("$safeFileName.pdf")
                                 } catch (e: Exception) {
-                                    snackbarHostState.showSnackbar("Không thể tạo PDF: ${e.localizedMessage ?: "Lỗi xử lý ảnh"}")
-                                } finally {
                                     isSavingPdf = false
+                                    snackbarHostState.showSnackbar("Không thể tạo PDF: ${e.localizedMessage ?: "Lỗi xử lý ảnh"}")
                                 }
                             }
                         }

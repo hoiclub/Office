@@ -190,7 +190,12 @@ class OfficeViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun createWordDocument(title: String, templateId: String = "blank", onCreated: (DocumentEntity) -> Unit) {
+    fun createWordDocument(
+        title: String,
+        templateId: String = "blank",
+        destinationUri: Uri? = null,
+        onCreated: (DocumentEntity) -> Unit
+    ) {
         viewModelScope.launch {
             runCatching {
                 val cleanTitle = title.trim().ifEmpty { "Tài liệu Word mới" }
@@ -207,7 +212,7 @@ class OfficeViewModel(application: Application) : AndroidViewModel(application) 
                     )
                     else -> null
                 }
-                repository.createWordDocument(cleanTitle, model)
+                repository.createWordDocument(cleanTitle, model, destinationUri = destinationUri)
             }.onSuccess { entity ->
                 onCreated(entity)
             }.onFailure { err ->
@@ -216,7 +221,12 @@ class OfficeViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun createExcelDocument(title: String, templateId: String = "blank", onCreated: (DocumentEntity) -> Unit) {
+    fun createExcelDocument(
+        title: String,
+        templateId: String = "blank",
+        destinationUri: Uri? = null,
+        onCreated: (DocumentEntity) -> Unit
+    ) {
         viewModelScope.launch {
             runCatching {
                 val cleanTitle = title.trim().ifEmpty { "Bảng tính mới" }
@@ -241,7 +251,7 @@ class OfficeViewModel(application: Application) : AndroidViewModel(application) 
                     }
                     else -> null
                 }
-                repository.createExcelDocument(cleanTitle, model)
+                repository.createExcelDocument(cleanTitle, model, destinationUri = destinationUri)
             }.onSuccess { entity ->
                 onCreated(entity)
             }.onFailure { err ->
@@ -377,13 +387,14 @@ class OfficeViewModel(application: Application) : AndroidViewModel(application) 
         title: String,
         pdfBytes: ByteArray,
         pageCount: Int,
+        destinationUri: Uri? = null,
         onSaved: (DocumentEntity) -> Unit
     ) {
         viewModelScope.launch {
             runCatching {
-                repository.saveScannedPdf(title, pdfBytes, pageCount)
+                repository.saveScannedPdf(title, pdfBytes, pageCount, destinationUri)
             }.onSuccess { entity ->
-                _events.emit("Đã tạo PDF \"${entity.title}\" ($pageCount trang)")
+                _events.emit("Đã lưu PDF \"${entity.title}\" ($pageCount trang)")
                 onSaved(entity)
             }.onFailure { err ->
                 _events.emit("Không thể lưu PDF quét: ${err.localizedMessage ?: "Lỗi lưu trữ"}")
@@ -541,8 +552,17 @@ class OfficeViewModel(application: Application) : AndroidViewModel(application) 
 
     fun clearExportCache() {
         viewModelScope.launch {
-            val count = withContext(Dispatchers.IO) { repository.clearExportCache() }
-            _events.emit("Đã dọn dẹp $count tệp xuất tạm")
+            val (count, freedBytes) = withContext(Dispatchers.IO) { repository.clearTemporaryCache() }
+            if (count == 0) {
+                _events.emit("Bộ nhớ đệm đang sạch")
+            } else {
+                val freedLabel = when {
+                    freedBytes >= 1024L * 1024L -> String.format(java.util.Locale.getDefault(), "%.1f MB", freedBytes / (1024f * 1024f))
+                    freedBytes >= 1024L -> "${freedBytes / 1024L} KB"
+                    else -> "$freedBytes B"
+                }
+                _events.emit("Đã dọn dẹp $count tệp tạm (giải phóng $freedLabel)")
+            }
         }
     }
 

@@ -657,28 +657,40 @@ fun ScannedPagesReviewView(
         }
 
         Surface(shadowElevation = 6.dp, color = MaterialTheme.colorScheme.surface) {
-            Button(
-                onClick = onSavePdf,
-                enabled = pages.isNotEmpty() && !isSaving,
-                colors = ButtonDefaults.buttonColors(containerColor = OfficeEmerald),
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp)
-                    .height(52.dp)
-                    .testTag("save_scanned_pdf_button")
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                if (isSaving) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = Color.White
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text("Đang tạo tệp PDF...")
-                } else {
-                    Icon(Icons.Rounded.PictureAsPdf, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Lưu thành PDF (${pages.size} trang)")
+                Text(
+                    text = "Lưu thẳng vào thư mục bạn chọn — không tốn bộ nhớ đệm",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Button(
+                    onClick = onSavePdf,
+                    enabled = pages.isNotEmpty() && !isSaving,
+                    colors = ButtonDefaults.buttonColors(containerColor = OfficeEmerald),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .testTag("save_scanned_pdf_button")
+                ) {
+                    if (isSaving) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = Color.White
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Đang chuẩn bị PDF...")
+                    } else {
+                        Icon(Icons.Rounded.PictureAsPdf, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Chọn nơi lưu PDF (${pages.size} trang)")
+                    }
                 }
             }
         }

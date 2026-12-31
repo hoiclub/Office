@@ -162,6 +162,7 @@ fun WordEditorScreen(
     defaultPaperSize: PaperSizeOption,
     onBack: () -> Unit,
     onOpenPrintCenter: () -> Unit,
+    startInEditMode: Boolean? = null,
     viewModel: WordEditorViewModel = viewModel()
 ) {
     val context = LocalContext.current
@@ -241,6 +242,22 @@ fun WordEditorScreen(
         }
     }
 
+    var pendingExitAfterSave by remember { mutableStateOf(false) }
+
+    val saveLocationLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument(
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        )
+    ) { uri ->
+        val exitAfter = pendingExitAfterSave
+        pendingExitAfterSave = false
+        if (uri != null) {
+            viewModel.saveToUri(uri) {
+                if (exitAfter) onBack()
+            }
+        }
+    }
+
     val createExportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("*/*")
     ) { uri ->
@@ -249,13 +266,20 @@ fun WordEditorScreen(
         }
     }
 
-    LaunchedEffect(docId) {
-        viewModel.loadDocument(docId)
+    LaunchedEffect(docId, startInEditMode) {
+        viewModel.loadDocument(docId, startInEditMode)
     }
 
     LaunchedEffect(Unit) {
         viewModel.events.collect { msg ->
             snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.requestSaveLocation.collect { (suggestedName, exitAfter) ->
+            pendingExitAfterSave = exitAfter
+            saveLocationLauncher.launch(suggestedName)
         }
     }
 
@@ -416,6 +440,11 @@ fun WordEditorScreen(
                                     expanded = overflowMenu,
                                     onDismissRequest = { overflowMenu = false }
                                 ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Lưu sang vị trí khác...") },
+                                        leadingIcon = { Icon(Icons.Rounded.FolderOpen, contentDescription = null) },
+                                        onClick = { overflowMenu = false; viewModel.requestSaveAs() }
+                                    )
                                     DropdownMenuItem(
                                         text = { Text("Tìm kiếm trong tài liệu") },
                                         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
@@ -957,7 +986,7 @@ fun WordEditorScreen(
             confirmButton = {
                 Button(onClick = {
                     showUnsavedExitDialog = false
-                    viewModel.saveDocument { onBack() }
+                    viewModel.saveDocument(exitAfterSave = true) { onBack() }
                 }) {
                     Text("Lưu & Thoát")
                 }

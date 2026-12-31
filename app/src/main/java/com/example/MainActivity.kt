@@ -81,12 +81,12 @@ object OfficeRoutes {
     const val PRINT = "print"
     const val SECURITY = "security"
     const val SCANNER = "scanner"
-    const val WORD_EDITOR = "word/{docId}"
-    const val EXCEL_EDITOR = "excel/{docId}"
+    const val WORD_EDITOR = "word/{docId}?edit={edit}"
+    const val EXCEL_EDITOR = "excel/{docId}?edit={edit}"
     const val PDF_VIEWER = "pdf/{docId}"
 
-    fun word(docId: String) = "word/$docId"
-    fun excel(docId: String) = "excel/$docId"
+    fun word(docId: String, edit: Boolean = false) = "word/$docId?edit=$edit"
+    fun excel(docId: String, edit: Boolean = false) = "excel/$docId?edit=$edit"
     fun pdf(docId: String) = "pdf/$docId"
 }
 
@@ -218,11 +218,16 @@ private fun OfficeAppShell(
     var exportDocTarget by remember { mutableStateOf<DocumentEntity?>(null) }
     var printDocTarget by remember { mutableStateOf<DocumentEntity?>(null) }
     var pendingSafExportPair by remember { mutableStateOf<Pair<DocumentEntity, com.example.domain.model.ExportFormat>?>(null) }
+    var pendingCreateRequest by remember { mutableStateOf<Triple<DocType, String, String>?>(null) }
 
-    fun navigateToEditor(entity: DocumentEntity, replaceExistingEditor: Boolean = false) {
+    fun navigateToEditor(
+        entity: DocumentEntity,
+        replaceExistingEditor: Boolean = false,
+        startInEditMode: Boolean = false
+    ) {
         val route = when (entity.type) {
-            DocType.WORD -> OfficeRoutes.word(entity.id)
-            DocType.EXCEL -> OfficeRoutes.excel(entity.id)
+            DocType.WORD -> OfficeRoutes.word(entity.id, edit = startInEditMode)
+            DocType.EXCEL -> OfficeRoutes.excel(entity.id, edit = startInEditMode)
             DocType.PDF -> OfficeRoutes.pdf(entity.id)
         }
         if (replaceExistingEditor) {
@@ -241,6 +246,46 @@ private fun OfficeAppShell(
             viewModel.importFileFromUri(uri) { entity ->
                 navigateToEditor(entity)
             }
+        }
+    }
+
+    val createWordLocationLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument(
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        )
+    ) { uri ->
+        val req = pendingCreateRequest
+        pendingCreateRequest = null
+        if (uri != null && req != null && req.first == DocType.WORD) {
+            viewModel.createWordDocument(
+                title = req.second,
+                templateId = req.third,
+                destinationUri = uri
+            ) { entity ->
+                navigateToEditor(entity, startInEditMode = true)
+            }
+        } else if (req != null) {
+            viewModel.emitMessage("Đã hủy chọn vị trí lưu tài liệu")
+        }
+    }
+
+    val createExcelLocationLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        )
+    ) { uri ->
+        val req = pendingCreateRequest
+        pendingCreateRequest = null
+        if (uri != null && req != null && req.first == DocType.EXCEL) {
+            viewModel.createExcelDocument(
+                title = req.second,
+                templateId = req.third,
+                destinationUri = uri
+            ) { entity ->
+                navigateToEditor(entity, startInEditMode = true)
+            }
+        } else if (req != null) {
+            viewModel.emitMessage("Đã hủy chọn vị trí lưu bảng tính")
         }
     }
 
@@ -486,29 +531,45 @@ private fun OfficeAppShell(
 
                     composable(
                         route = OfficeRoutes.WORD_EDITOR,
-                        arguments = listOf(navArgument("docId") { type = NavType.StringType })
+                        arguments = listOf(
+                            navArgument("docId") { type = NavType.StringType },
+                            navArgument("edit") {
+                                type = NavType.BoolType
+                                defaultValue = false
+                            }
+                        )
                     ) { entry ->
                         val docId = entry.arguments?.getString("docId").orEmpty()
+                        val openInEdit = entry.arguments?.getBoolean("edit") ?: false
                         WordEditorScreen(
                             docId = docId,
                             savedPrinters = savedPrinters,
                             defaultPaperSize = securitySettings.defaultPaperSize,
                             onBack = { navController.popBackStack() },
-                            onOpenPrintCenter = { navController.navigate(OfficeRoutes.PRINT) }
+                            onOpenPrintCenter = { navController.navigate(OfficeRoutes.PRINT) },
+                            startInEditMode = if (openInEdit) true else null
                         )
                     }
 
                     composable(
                         route = OfficeRoutes.EXCEL_EDITOR,
-                        arguments = listOf(navArgument("docId") { type = NavType.StringType })
+                        arguments = listOf(
+                            navArgument("docId") { type = NavType.StringType },
+                            navArgument("edit") {
+                                type = NavType.BoolType
+                                defaultValue = false
+                            }
+                        )
                     ) { entry ->
                         val docId = entry.arguments?.getString("docId").orEmpty()
+                        val openInEdit = entry.arguments?.getBoolean("edit") ?: false
                         ExcelEditorScreen(
                             docId = docId,
                             savedPrinters = savedPrinters,
                             defaultPaperSize = securitySettings.defaultPaperSize,
                             onBack = { navController.popBackStack() },
-                            onOpenPrintCenter = { navController.navigate(OfficeRoutes.PRINT) }
+                            onOpenPrintCenter = { navController.navigate(OfficeRoutes.PRINT) },
+                            startInEditMode = if (openInEdit) true else null
                         )
                     }
 
@@ -516,8 +577,8 @@ private fun OfficeAppShell(
                         DocumentScannerScreen(
                             defaultPaperSize = securitySettings.defaultPaperSize,
                             onBack = { navController.popBackStack() },
-                            onPdfSaved = { title, pdfBytes, pageCount ->
-                                viewModel.saveScannedPdf(title, pdfBytes, pageCount) { entity ->
+                            onPdfSaved = { title, pdfBytes, pageCount, destinationUri ->
+                                viewModel.saveScannedPdf(title, pdfBytes, pageCount, destinationUri) { entity ->
                                     navController.navigate(OfficeRoutes.pdf(entity.id)) {
                                         popUpTo(OfficeRoutes.SCANNER) { inclusive = true }
                                     }
@@ -603,14 +664,15 @@ private fun OfficeAppShell(
             onDismiss = { createDocType = null },
             onCreate = { title, templateId ->
                 createDocType = null
+                val safeName = title.trim()
+                    .replace(Regex("[^a-zA-Z0-9\\p{L}_\\- ]"), "_")
+                    .replace(Regex("\\s+"), "_")
+                    .ifEmpty { if (type == DocType.WORD) "Tai_lieu_Word" else "Bang_tinh" }
+                pendingCreateRequest = Triple(type, title, templateId)
                 if (type == DocType.WORD) {
-                    viewModel.createWordDocument(title, templateId) { entity ->
-                        navigateToEditor(entity)
-                    }
+                    createWordLocationLauncher.launch("$safeName.docx")
                 } else {
-                    viewModel.createExcelDocument(title, templateId) { entity ->
-                        navigateToEditor(entity)
-                    }
+                    createExcelLocationLauncher.launch("$safeName.xlsx")
                 }
             }
         )

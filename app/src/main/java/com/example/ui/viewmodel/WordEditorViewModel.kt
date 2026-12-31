@@ -16,6 +16,7 @@ import com.example.data.local.DocumentEntity
 import com.example.data.local.OfficeDatabase
 import com.example.data.local.PrinterEntity
 import com.example.data.repository.OfficeRepository
+import com.example.data.repository.SaveDocumentResult
 import com.example.domain.model.ExportFormat
 import com.example.domain.model.ParagraphStyleType
 import com.example.domain.model.PrintOptions
@@ -68,11 +69,14 @@ class WordEditorViewModel(application: Application) : AndroidViewModel(applicati
     private val _events = MutableSharedFlow<String>()
     val events = _events.asSharedFlow()
 
+    private val _requestSaveLocation = MutableSharedFlow<Pair<String, Boolean>>()
+    val requestSaveLocation = _requestSaveLocation.asSharedFlow()
+
     private val undoStack = ArrayDeque<WordDocumentModel>()
     private val redoStack = ArrayDeque<WordDocumentModel>()
     private var aiJob: Job? = null
 
-    fun loadDocument(docId: String) {
+    fun loadDocument(docId: String, startInEditMode: Boolean? = null) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             runCatching {
@@ -84,7 +88,11 @@ class WordEditorViewModel(application: Application) : AndroidViewModel(applicati
                 val model = repository.loadWordDocument(entity)
                 undoStack.clear()
                 redoStack.clear()
-                val openInPcView = entity.externalUri != null || entity.isReadOnly
+                val openInPcView = when {
+                    entity.isReadOnly -> true
+                    startInEditMode != null -> !startInEditMode
+                    else -> entity.externalUri != null
+                }
                 val (wc, cc) = computeFastStats(model)
                 _uiState.update {
                     it.copy(
@@ -376,7 +384,7 @@ class WordEditorViewModel(application: Application) : AndroidViewModel(applicati
         _uiState.update { it.copy(selectedBlockId = updated.firstOrNull()?.id) }
     }
 
-    fun saveDocument(onSaved: () -> Unit = {}) {
+    fun saveDocument(exitAfterSave: Boolean = false, onSaved: () -> Unit = {}) {
         val entity = _uiState.value.entity ?: return
         if (entity.isReadOnly) {
             viewModelScope.launch { _events.emit("Tệp đang ở chế độ Chỉ đọc bảo vệ") }
@@ -386,19 +394,73 @@ class WordEditorViewModel(application: Application) : AndroidViewModel(applicati
             _uiState.update { it.copy(isSaving = true) }
             runCatching {
                 repository.saveWordDocument(entity, _uiState.value.document)
+            }.onSuccess { result ->
+                when (result) {
+                    is SaveDocumentResult.Saved -> {
+                        _uiState.update {
+                            it.copy(
+                                isSaving = false,
+                                entity = result.entity,
+                                hasUnsavedChanges = false
+                            )
+                        }
+                        _events.emit("Đã lưu tệp ${result.entity.fileName}")
+                        onSaved()
+                    }
+                    is SaveDocumentResult.NeedsLocationPicker -> {
+                        _uiState.update { it.copy(isSaving = false) }
+                        _events.emit(result.message)
+                        val suggested = if (entity.fileName.endsWith(".docx", ignoreCase = true)) {
+                            entity.fileName
+                        } else {
+                            "${_uiState.value.document.title}.docx"
+                        }
+                        _requestSaveLocation.emit(suggested to exitAfterSave)
+                    }
+                }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isSaving = false) }
+                _events.emit("Lỗi lưu tệp: ${err.localizedMessage ?: "Không thể ghi tệp"}")
+            }
+        }
+    }
+
+    fun requestSaveAs(exitAfterSave: Boolean = false) {
+        val entity = _uiState.value.entity ?: return
+        if (entity.isReadOnly) {
+            viewModelScope.launch { _events.emit("Tệp đang ở chế độ Chỉ đọc bảo vệ") }
+            return
+        }
+        val suggested = if (entity.fileName.endsWith(".docx", ignoreCase = true)) {
+            entity.fileName
+        } else {
+            "${_uiState.value.document.title}.docx"
+        }
+        viewModelScope.launch {
+            _requestSaveLocation.emit(suggested to exitAfterSave)
+        }
+    }
+
+    fun saveToUri(uri: Uri, onSaved: () -> Unit = {}) {
+        val entity = _uiState.value.entity ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSaving = true) }
+            runCatching {
+                repository.saveWordDocumentToUri(entity, _uiState.value.document, uri)
             }.onSuccess { updatedEntity ->
                 _uiState.update {
                     it.copy(
                         isSaving = false,
                         entity = updatedEntity,
+                        document = it.document.copy(title = updatedEntity.title),
                         hasUnsavedChanges = false
                     )
                 }
-                _events.emit("Đã lưu tệp ${updatedEntity.fileName}")
+                _events.emit("Đã lưu trực tiếp: ${updatedEntity.fileName}")
                 onSaved()
             }.onFailure { err ->
                 _uiState.update { it.copy(isSaving = false) }
-                _events.emit("Lỗi lưu tệp: ${err.localizedMessage ?: "Không thể ghi tệp"}")
+                _events.emit("Không thể lưu tệp: ${err.localizedMessage ?: "Lỗi ghi tệp"}")
             }
         }
     }

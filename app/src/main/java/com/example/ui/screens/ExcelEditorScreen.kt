@@ -354,6 +354,7 @@ fun ExcelEditorScreen(
     defaultPaperSize: PaperSizeOption,
     onBack: () -> Unit,
     onOpenPrintCenter: () -> Unit,
+    startInEditMode: Boolean? = null,
     viewModel: ExcelEditorViewModel = viewModel()
 ) {
     val context = LocalContext.current
@@ -385,6 +386,22 @@ fun ExcelEditorScreen(
     var cellMenuVisible by remember { mutableStateOf(false) }
     var cellMenuAnchorRect by remember { mutableStateOf(Rect.Zero) }
 
+    var pendingExitAfterSave by remember { mutableStateOf(false) }
+
+    val saveLocationLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        )
+    ) { uri ->
+        val exitAfter = pendingExitAfterSave
+        pendingExitAfterSave = false
+        if (uri != null) {
+            viewModel.saveToUri(uri) {
+                if (exitAfter) onBack()
+            }
+        }
+    }
+
     val createExportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("*/*")
     ) { uri ->
@@ -393,13 +410,20 @@ fun ExcelEditorScreen(
         }
     }
 
-    LaunchedEffect(docId) {
-        viewModel.loadWorkbook(docId)
+    LaunchedEffect(docId, startInEditMode) {
+        viewModel.loadWorkbook(docId, startInEditMode)
     }
 
     LaunchedEffect(Unit) {
         viewModel.events.collect { msg ->
             snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.requestSaveLocation.collect { (suggestedName, exitAfter) ->
+            pendingExitAfterSave = exitAfter
+            saveLocationLauncher.launch(suggestedName)
         }
     }
 
@@ -569,6 +593,11 @@ fun ExcelEditorScreen(
                                 expanded = overflowMenu,
                                 onDismissRequest = { overflowMenu = false }
                             ) {
+                                DropdownMenuItem(
+                                    text = { Text("Lưu sang vị trí khác...") },
+                                    leadingIcon = { Icon(Icons.Rounded.FolderOpen, contentDescription = null) },
+                                    onClick = { overflowMenu = false; viewModel.requestSaveAs() }
+                                )
                                 DropdownMenuItem(
                                     text = { Text("Định dạng tiền tệ / ngày giờ") },
                                     leadingIcon = { Icon(Icons.Rounded.AttachMoney, contentDescription = null) },
@@ -1828,7 +1857,7 @@ fun ExcelEditorScreen(
             confirmButton = {
                 Button(onClick = {
                     showUnsavedExitDialog = false
-                    viewModel.saveWorkbook { onBack() }
+                    viewModel.saveWorkbook(exitAfterSave = true) { onBack() }
                 }) {
                     Text("Lưu & Thoát")
                 }
