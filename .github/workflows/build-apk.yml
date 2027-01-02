@@ -40,6 +40,13 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-gradle-
 
+      - name: Restore cached signing keystore (fallback when secret/repo file is absent)
+        id: keystore_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.office-signing/debug.keystore
+          key: office-debug-keystore-v1
+
       - name: Make gradlew executable
         run: chmod +x gradlew
 
@@ -54,17 +61,52 @@ jobs:
           echo "APP_VERSION_NAME=$NAME" >> "$GITHUB_ENV"
           echo "Building Office v${NAME} (versionCode=${CODE})"
 
-      - name: Decode consistent signing keystore (required for in-place updates)
+      - name: Prepare consistent signing keystore
         id: keystore
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          if [ ! -f debug.keystore.base64 ]; then
-            echo "::error::Thiếu file debug.keystore.base64 — không thể ký cùng khóa để cài đè bản cũ!"
-            exit 1
+          mkdir -p "$HOME/.office-signing"
+          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            echo "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > debug.keystore
+            SOURCE="GitHub Secret (DEBUG_KEYSTORE_BASE64)"
+            SHOULD_CACHE="false"
+          elif [ -f debug.keystore.base64 ]; then
+            tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore
+            SOURCE="Repository file (debug.keystore.base64)"
+            SHOULD_CACHE="false"
+          elif [ -f debug.keystore ]; then
+            SOURCE="Repository file (debug.keystore)"
+            SHOULD_CACHE="false"
+          elif [ -f "$HOME/.office-signing/debug.keystore" ]; then
+            cp "$HOME/.office-signing/debug.keystore" debug.keystore
+            SOURCE="Cached signing key (auto-reused)"
+            SHOULD_CACHE="false"
+          else
+            keytool -genkeypair -noprompt \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+            cp debug.keystore "$HOME/.office-signing/debug.keystore"
+            SOURCE="Auto-generated key (saved to cache)"
+            SHOULD_CACHE="true"
           fi
-          base64 -d debug.keystore.base64 > debug.keystore
           FP=$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey 2>/dev/null | grep -m1 "SHA256:" | sed 's/.*SHA256: *//' || echo "unknown")
+          echo "source=$SOURCE" >> "$GITHUB_OUTPUT"
           echo "sha256=$FP" >> "$GITHUB_OUTPUT"
+          echo "should_cache=$SHOULD_CACHE" >> "$GITHUB_OUTPUT"
+          echo "Keystore source: $SOURCE"
           echo "Signing SHA-256: $FP"
+
+      - name: Save auto-generated signing keystore to cache
+        if: steps.keystore.outputs.should_cache == 'true' && steps.keystore_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.office-signing/debug.keystore
+          key: office-debug-keystore-v1
 
       - name: Check if release signing secrets are configured
         id: release_secrets
@@ -84,9 +126,9 @@ jobs:
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
-          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/my-upload-key.jks"
+          echo "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/my-upload-key.jks"
 
-      - name: Build update-ready APK (same key as existing app)
+      - name: Build update-ready APK
         run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
 
       - name: Build Release APK (optional, when secrets are set)
@@ -101,6 +143,7 @@ jobs:
         run: |
           mkdir -p dist-apk
           DEBUG_APK=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
+          test -n "$DEBUG_APK"
           cp "$DEBUG_APK" dist-apk/Office-latest.apk
           if [ -d app/build/outputs/apk/release ]; then
             RELEASE_APK=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1 || true)
@@ -126,10 +169,13 @@ jobs:
           make_latest: "true"
           files: dist-apk/*.apk
           body: |
-            ## Tải 1 chạm & cài đè trực tiếp (giữ nguyên dữ liệu)
-            - **File cập nhật chuẩn**: `Office-latest.apk` (cùng khóa ký & tự tăng số phiên bản để cài đè thẳng lên bản cũ mà không mất tài liệu/cài đặt)
+            ## Tải 1 chạm & cài đè trực tiếp
+            - **File cài đặt**: `Office-latest.apk`
             - **Phiên bản**: `v${{ steps.version.outputs.name }}` (build `${{ steps.version.outputs.code }}`)
             - **Package**: `com.aistudio.office.berfno`
+            - **Nguồn khóa ký**: `${{ steps.keystore.outputs.source }}`
             - **Chữ ký SHA-256**: `${{ steps.keystore.outputs.sha256 }}`
 
-            Chỉ cần bấm tải **`Office-latest.apk`** bên dưới rồi mở file và chọn **Cập nhật**.
+            Bấm tải **`Office-latest.apk`** bên dưới rồi mở file và chọn **Cập nhật**.
+
+            > **Lưu ý nhỏ**: Nếu lần đầu cài từ GitHub báo xung đột chữ ký với bản cũ (từ AI Studio), chỉ cần thêm secret `DEBUG_KEYSTORE_BASE64` trên GitHub để dùng vĩnh viễn đúng khóa cũ, hoặc gỡ bản cũ 1 lần rồi cài `Office-latest.apk` (các bản cập nhật GitHub tiếp theo sẽ tự động cài đè giữ nguyên dữ liệu).

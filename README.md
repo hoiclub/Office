@@ -12,7 +12,13 @@ Mỗi lần đẩy mã lên nhánh `main` (hoặc vào tab **Actions → Build &
 2. Bấm tải **`Office-latest.apk`**.
 3. Mở file vừa tải → bấm **Cập nhật (Update)**.
 
-> Không cần giải nén file ZIP, không cần gỡ bản cũ.
+> Không cần giải nén file ZIP. Nếu GitHub không có sẵn file `debug.keystore.base64` (do AI Studio không đẩy file khóa lên), workflow vẫn tự tạo & lưu khóa ký trong bộ nhớ cache để các lần build tiếp theo tự động cài đè lên nhau.
+
+### Giữ vĩnh viễn đúng khóa cũ (tùy chọn, làm 1 lần duy nhất)
+Nếu muốn mọi bản APK GitHub (kể cả sau thời gian dài không build) đều cài đè trực tiếp lên bản cũ đã cài từ AI Studio mà không cần gỡ app:
+- Vào **Settings → Secrets and variables → Actions → New repository secret**
+- Tên: `DEBUG_KEYSTORE_BASE64`
+- Giá trị: nội dung file `debug.keystore.base64`
 
 ### Build Release tùy chọn (nếu dùng khóa riêng)
 Nếu muốn tạo thêm bản `Office-release-latest.apk` tối ưu R8/ProGuard bằng khóa riêng, thêm 3 Secret trong **Settings → Secrets and variables → Actions**: `KEYSTORE_BASE64`, `STORE_PASSWORD`, `KEY_PASSWORD`. Lưu ý: nếu bạn đã cài `Office-latest.apk`, hãy tiếp tục dùng `Office-latest.apk` để cài đè giữ dữ liệu.
