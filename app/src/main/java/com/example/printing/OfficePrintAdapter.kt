@@ -67,14 +67,16 @@ class OfficePrintAdapter(
             context: Context,
             jobName: String,
             landscape: Boolean = false,
+            paperSize: com.example.domain.model.PaperSizeOption = com.example.domain.model.PaperSizeOption.A4,
             pdfBytesProvider: () -> ByteArray
         ) {
             val printManager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return
+            val baseMedia = when (paperSize) {
+                com.example.domain.model.PaperSizeOption.A4 -> PrintAttributes.MediaSize.ISO_A4
+                com.example.domain.model.PaperSizeOption.LETTER -> PrintAttributes.MediaSize.NA_LETTER
+            }
             val builder = PrintAttributes.Builder()
-                .setMediaSize(
-                    if (landscape) PrintAttributes.MediaSize.ISO_A4.asLandscape()
-                    else PrintAttributes.MediaSize.ISO_A4
-                )
+                .setMediaSize(if (landscape) baseMedia.asLandscape() else baseMedia.asPortrait())
             printManager.print(
                 jobName,
                 OfficePrintAdapter(jobName, pdfBytesProvider),

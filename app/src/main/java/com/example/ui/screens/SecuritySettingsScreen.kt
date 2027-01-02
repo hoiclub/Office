@@ -105,8 +105,9 @@ fun SettingsScreen(
     onSaveDiscoveredPrinter: (DiscoveredPrinter) -> Unit,
     onSetDefaultPrinter: (String) -> Unit,
     onDeletePrinter: (String) -> Unit,
-    onSystemPrint: (DocumentEntity) -> Unit,
-    onDirectPrintToSaved: (DocumentEntity, PrinterEntity) -> Unit,
+    onSystemPrint: (DocumentEntity, Boolean) -> Unit,
+    onDirectPrintToSaved: (DocumentEntity, PrinterEntity, Boolean) -> Unit,
+    onOpenPrintPreview: ((DocumentEntity) -> Unit)? = null,
     onNotifyMessage: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -245,6 +246,7 @@ fun SettingsScreen(
                     onDeletePrinter = onDeletePrinter,
                     onSystemPrint = onSystemPrint,
                     onDirectPrintToSaved = onDirectPrintToSaved,
+                    onOpenPrintPreview = onOpenPrintPreview,
                     applyStatusBarsPadding = false,
                     modifier = Modifier.weight(1f)
                 )
@@ -617,6 +619,26 @@ fun SecuritySettingsScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Phiên bản",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "${com.example.BuildConfig.VERSION_NAME} (bản ${com.example.BuildConfig.VERSION_CODE})",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.testTag("app_version_text")
+                            )
+                        }
 
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 

@@ -462,12 +462,39 @@ enum class PaperSizeOption(val label: String, val widthPt: Int, val heightPt: In
     LETTER("Letter (8.5 × 11 in)", 612, 792)
 }
 
+enum class PrintMargin(val label: String, val excelPt: Float, val wordScale: Float) {
+    NARROW("Hẹp", 18f, 0.55f),
+    NORMAL("Vừa", 34f, 1.0f),
+    WIDE("Rộng", 54f, 1.35f)
+}
+
+enum class ExcelPrintScaleMode(val label: String) {
+    NORMAL("Bình thường"),
+    FIT_WIDTH("Vừa bề rộng"),
+    FIT_ONE_PAGE("Vừa 1 trang")
+}
+
 data class PrintOptions(
     val paperSize: PaperSizeOption = PaperSizeOption.A4,
     val landscape: Boolean = false,
     val copies: Int = 1,
-    val showGridlines: Boolean = true
-)
+    val showGridlines: Boolean = true,
+    val fitToOnePage: Boolean = false,
+    val margin: PrintMargin = PrintMargin.NORMAL,
+    val showColumnHeaders: Boolean = true,
+    val showFooter: Boolean = true,
+    val excelScaleMode: ExcelPrintScaleMode = if (fitToOnePage) ExcelPrintScaleMode.FIT_ONE_PAGE else ExcelPrintScaleMode.NORMAL,
+    val excelSheetIndices: List<Int>? = null,
+    val excelPrintArea: CellSelectionRange? = null,
+    val pageRangeText: String = ""
+) {
+    val effectiveScaleMode: ExcelPrintScaleMode
+        get() = when {
+            excelScaleMode != ExcelPrintScaleMode.NORMAL -> excelScaleMode
+            fitToOnePage -> ExcelPrintScaleMode.FIT_ONE_PAGE
+            else -> ExcelPrintScaleMode.NORMAL
+        }
+}
 
 enum class ThemePreference(val label: String) {
     SYSTEM("Theo hệ thống"),

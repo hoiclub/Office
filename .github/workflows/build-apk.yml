@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build & Publish Office APK
 
 on:
   push:
@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build-apk:
@@ -40,19 +43,28 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
-      - name: Prepare debug keystore
+      - name: Compute auto-incrementing update version
+        id: version
         run: |
-          if [ -f debug.keystore.base64 ]; then
-            base64 -d debug.keystore.base64 > debug.keystore
-          else
-            keytool -genkeypair -v \
-              -keystore debug.keystore \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+          CODE=$((100 + GITHUB_RUN_NUMBER))
+          NAME="1.0.${GITHUB_RUN_NUMBER}"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "APP_VERSION_CODE=$CODE" >> "$GITHUB_ENV"
+          echo "APP_VERSION_NAME=$NAME" >> "$GITHUB_ENV"
+          echo "Building Office v${NAME} (versionCode=${CODE})"
+
+      - name: Decode consistent signing keystore (required for in-place updates)
+        id: keystore
+        run: |
+          if [ ! -f debug.keystore.base64 ]; then
+            echo "::error::Thiếu file debug.keystore.base64 — không thể ký cùng khóa để cài đè bản cũ!"
+            exit 1
           fi
+          base64 -d debug.keystore.base64 > debug.keystore
+          FP=$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey 2>/dev/null | grep -m1 "SHA256:" | sed 's/.*SHA256: *//' || echo "unknown")
+          echo "sha256=$FP" >> "$GITHUB_OUTPUT"
+          echo "Signing SHA-256: $FP"
 
       - name: Check if release signing secrets are configured
         id: release_secrets
@@ -74,10 +86,10 @@ jobs:
         run: |
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/my-upload-key.jks"
 
-      - name: Build Debug APK
+      - name: Build update-ready APK (same key as existing app)
         run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
 
-      - name: Build Release APK (when secrets are set)
+      - name: Build Release APK (optional, when secrets are set)
         if: steps.release_secrets.outputs.enabled == 'true'
         env:
           KEYSTORE_PATH: ${{ runner.temp }}/my-upload-key.jks
@@ -85,17 +97,39 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: ./gradlew :app:assembleRelease --no-daemon --stacktrace
 
-      - name: Upload Debug APK
+      - name: Prepare direct download APK files
+        run: |
+          mkdir -p dist-apk
+          DEBUG_APK=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
+          cp "$DEBUG_APK" dist-apk/Office-latest.apk
+          if [ -d app/build/outputs/apk/release ]; then
+            RELEASE_APK=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1 || true)
+            if [ -n "$RELEASE_APK" ]; then
+              cp "$RELEASE_APK" dist-apk/Office-release-latest.apk
+            fi
+          fi
+          ls -lh dist-apk/
+
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Office-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: Office-update-apk
+          path: dist-apk/*.apk
           if-no-files-found: error
 
-      - name: Upload Release APK
-        if: steps.release_secrets.outputs.enabled == 'true'
-        uses: actions/upload-artifact@v4
+      - name: Publish direct 1-click GitHub Release (latest)
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
         with:
-          name: Office-release-apk
-          path: app/build/outputs/apk/release/*.apk
-          if-no-files-found: error
+          tag_name: latest
+          name: "Office v${{ steps.version.outputs.name }} (Bản cập nhật)"
+          make_latest: "true"
+          files: dist-apk/*.apk
+          body: |
+            ## Tải 1 chạm & cài đè trực tiếp (giữ nguyên dữ liệu)
+            - **File cập nhật chuẩn**: `Office-latest.apk` (cùng khóa ký & tự tăng số phiên bản để cài đè thẳng lên bản cũ mà không mất tài liệu/cài đặt)
+            - **Phiên bản**: `v${{ steps.version.outputs.name }}` (build `${{ steps.version.outputs.code }}`)
+            - **Package**: `com.aistudio.office.berfno`
+            - **Chữ ký SHA-256**: `${{ steps.keystore.outputs.sha256 }}`
+
+            Chỉ cần bấm tải **`Office-latest.apk`** bên dưới rồi mở file và chọn **Cập nhật**.

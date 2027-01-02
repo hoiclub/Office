@@ -1,32 +1,25 @@
 # Office
 
-Ứng dụng văn phòng Android ngoại tuyến (Word `.docx`/`.doc`, Excel `.xlsx`/`.xls`, PDF, Quét tài liệu Camera thành PDF, In LAN/Wi-Fi Direct, Dịch ngoại tuyến & Gemini AI).
+Ứng dụng văn phòng Android ngoại tuyến (Word `.docx`/`.doc`, Excel `.xlsx`/`.xls`, PDF, Quét tài liệu Camera thành PDF, In LAN/Wi-Fi Direct có xem trước & chọn vùng in, Dịch ngoại tuyến & AI).
 
-## Đóng gói APK tự động trên GitHub
+## Cài đặt & Cập nhật 1 chạm từ GitHub (Không cần giải nén)
 
-Kho mã đã được cấu hình sẵn **GitHub Actions** tại `.github/workflows/build-apk.yml`.
+Mỗi lần đẩy mã lên nhánh `main` (hoặc vào tab **Actions → Build & Publish Office APK → Run workflow**), GitHub sẽ **tự động tăng số phiên bản** và **ký bằng đúng khóa cũ** (`debug.keystore.base64`) để bạn cài đè trực tiếp như một bản cập nhật, **giữ nguyên toàn bộ tài liệu và cài đặt**.
 
-### Cách dùng nhanh (không cần cài Android Studio)
-1. Đẩy toàn bộ dự án lên GitHub (nhánh `main` hoặc `master`).
-2. Vào tab **Actions** trên GitHub → chọn workflow **Build Android APK** (tự động chạy khi push hoặc bấm **Run workflow**).
-3. Chờ build hoàn tất → kéo xuống mục **Artifacts** → tải **`Office-debug-apk`** về giải nén để cài đặt trực tiếp lên điện thoại Android.
+### Cách tải & cập nhật
+1. Vào mục **Releases** bên phải trang GitHub của dự án (hoặc đường dẫn cố định):
+   `https://github.com/<tai-khoan>/<ten-repo>/releases/latest/download/Office-latest.apk`
+2. Bấm tải **`Office-latest.apk`**.
+3. Mở file vừa tải → bấm **Cập nhật (Update)**.
 
-### Ký bản Release chính thức (tùy chọn)
-Nếu muốn GitHub tự đóng gói thêm bản **`Office-release-apk`** đã tối ưu R8/ProGuard và ký bằng khóa riêng của bạn, hãy vào **Settings → Secrets and variables → Actions** và thêm 3 secret sau:
+> Không cần giải nén file ZIP, không cần gỡ bản cũ.
 
-- `KEYSTORE_BASE64`: nội dung file `.jks` (với `alias = upload`) đã mã hóa Base64 (`base64 -w0 my-upload-key.jks`).
-- `STORE_PASSWORD`: mật khẩu keystore.
-- `KEY_PASSWORD`: mật khẩu key.
+### Build Release tùy chọn (nếu dùng khóa riêng)
+Nếu muốn tạo thêm bản `Office-release-latest.apk` tối ưu R8/ProGuard bằng khóa riêng, thêm 3 Secret trong **Settings → Secrets and variables → Actions**: `KEYSTORE_BASE64`, `STORE_PASSWORD`, `KEY_PASSWORD`. Lưu ý: nếu bạn đã cài `Office-latest.apk`, hãy tiếp tục dùng `Office-latest.apk` để cài đè giữ dữ liệu.
 
-Không commit file `.jks`, `.keystore` hoặc `.env` lên GitHub (đã được chặn sẵn trong `.gitignore`).
-
-## Build APK trên máy tính
-Yêu cầu: **JDK 21** và **Android SDK (`android-36.1`)**.
-
+## Build trên máy tính
 ```bash
 chmod +x gradlew
 base64 -d debug.keystore.base64 > debug.keystore
 ./gradlew :app:assembleDebug
 ```
-
-File APK đầu ra nằm tại `app/build/outputs/apk/debug/app-debug.apk`.

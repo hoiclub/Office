@@ -496,8 +496,13 @@ class WordEditorViewModel(application: Application) : AndroidViewModel(applicati
 
     fun printWithSystem(context: Context, options: PrintOptions = PrintOptions()) {
         val doc = _uiState.value.document
-        OfficePrintAdapter.startSystemPrint(context, doc.title, landscape = options.landscape) {
-            PdfExporter.exportWordToPdfBytes(doc, options)
+        OfficePrintAdapter.startSystemPrint(
+            context,
+            doc.title,
+            landscape = options.landscape,
+            paperSize = options.paperSize
+        ) {
+            PdfExporter.exportWordToPdfBytesWithRange(context, doc, options)
         }
     }
 
@@ -505,8 +510,9 @@ class WordEditorViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             runCatching {
                 val doc = _uiState.value.document
+                val appContext = getApplication<Application>()
                 val pdfBytes = withContext(Dispatchers.IO) {
-                    PdfExporter.exportWordToPdfBytes(doc, options)
+                    PdfExporter.exportWordToPdfBytesWithRange(appContext, doc, options)
                 }
                 val (_, msg) = lanPrinterManager.sendDirectPrintJob(
                     host = printer.host,

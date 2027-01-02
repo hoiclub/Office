@@ -19,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -157,7 +158,9 @@ fun ExportDocumentDialog(
     docType: DocType,
     onDismiss: () -> Unit,
     onExportSaveToDevice: (ExportFormat) -> Unit,
-    onShareOffline: (ExportFormat) -> Unit
+    onShareOffline: (ExportFormat) -> Unit,
+    fitToOnePage: Boolean = false,
+    onFitToOnePageChange: ((Boolean) -> Unit)? = null
 ) {
     val formats = remember(docType) {
         when (docType) {
@@ -193,6 +196,34 @@ fun ExportDocumentDialog(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(fmt.label, style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+                if (docType == DocType.EXCEL && selectedFormat == ExportFormat.PDF && onFitToOnePageChange != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onFitToOnePageChange(!fitToOnePage) }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Thu gọn vào 1 trang PDF",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "Tự co tỷ lệ toàn bộ bảng tính",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Switch(
+                            checked = fitToOnePage,
+                            onCheckedChange = onFitToOnePageChange,
+                            modifier = Modifier.testTag("export_fit_one_page_switch")
+                        )
                     }
                 }
                 HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
@@ -239,11 +270,13 @@ fun DirectPrintDialog(
     onDismiss: () -> Unit,
     onPrintSystem: (PrintOptions) -> Unit,
     onPrintLanPrinter: (PrinterEntity, PrintOptions) -> Unit,
-    onOpenPrintCenter: () -> Unit
+    onOpenPrintCenter: () -> Unit,
+    showExcelFitOption: Boolean = false
 ) {
     var paperSize by remember { mutableStateOf(defaultPaperSize) }
     var landscape by remember { mutableStateOf(defaultLandscape) }
     var copies by remember { mutableIntStateOf(1) }
+    var fitToOnePage by remember { mutableStateOf(false) }
     var selectedPrinter by remember(savedPrinters) {
         mutableStateOf(savedPrinters.firstOrNull { it.isDefault } ?: savedPrinters.firstOrNull())
     }
@@ -284,6 +317,35 @@ fun DirectPrintDialog(
                     TextButton(onClick = { if (copies > 1) copies-- }) { Text("-") }
                     Text("$copies bản", fontWeight = FontWeight.SemiBold)
                     TextButton(onClick = { if (copies < 20) copies++ }) { Text("+") }
+                }
+
+                if (showExcelFitOption) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { fitToOnePage = !fitToOnePage }
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Thu gọn vào 1 trang giấy",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "Tự co tỷ lệ toàn bộ bảng tính vừa 1 trang",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Switch(
+                            checked = fitToOnePage,
+                            onCheckedChange = { fitToOnePage = it },
+                            modifier = Modifier.testTag("print_fit_one_page_switch")
+                        )
+                    }
                 }
 
                 HorizontalDivider()
@@ -328,7 +390,7 @@ fun DirectPrintDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
                         onClick = {
-                            onPrintSystem(PrintOptions(paperSize, landscape, copies))
+                            onPrintSystem(PrintOptions(paperSize, landscape, copies, fitToOnePage = fitToOnePage))
                             onDismiss()
                         },
                         modifier = Modifier.testTag("print_system_button")
@@ -338,7 +400,7 @@ fun DirectPrintDialog(
                     if (selectedPrinter != null) {
                         Button(
                             onClick = {
-                                onPrintLanPrinter(selectedPrinter!!, PrintOptions(paperSize, landscape, copies))
+                                onPrintLanPrinter(selectedPrinter!!, PrintOptions(paperSize, landscape, copies, fitToOnePage = fitToOnePage))
                                 onDismiss()
                             },
                             modifier = Modifier.testTag("print_lan_button")

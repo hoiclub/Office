@@ -1065,10 +1065,14 @@ class ExcelEditorViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    fun exportToUri(uri: Uri, format: ExportFormat) {
+    fun exportToUri(
+        uri: Uri,
+        format: ExportFormat,
+        options: PrintOptions = PrintOptions(landscape = true)
+    ) {
         commitFormulaBarInput()
         viewModelScope.launch {
-            val res = repository.exportExcelToUri(_uiState.value.workbook, format, uri)
+            val res = repository.exportExcelToUri(_uiState.value.workbook, format, uri, options)
             res.onSuccess {
                 _events.emit("Đã xuất tệp ${format.label} thành công")
             }.onFailure { err ->
@@ -1099,7 +1103,12 @@ class ExcelEditorViewModel(application: Application) : AndroidViewModel(applicat
     fun printWithSystem(context: Context, options: PrintOptions = PrintOptions(landscape = true)) {
         commitFormulaBarInput()
         val wb = _uiState.value.workbook
-        OfficePrintAdapter.startSystemPrint(context, wb.title, landscape = options.landscape) {
+        OfficePrintAdapter.startSystemPrint(
+            context,
+            wb.title,
+            landscape = options.landscape,
+            paperSize = options.paperSize
+        ) {
             PdfExporter.exportExcelToPdfBytes(wb, options)
         }
     }

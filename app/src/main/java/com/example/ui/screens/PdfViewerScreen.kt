@@ -104,15 +104,17 @@ import com.example.data.local.DocumentEntity
 import com.example.data.local.OfficeDatabase
 import com.example.data.local.PrinterEntity
 import com.example.data.repository.OfficeRepository
+import com.example.domain.model.DocType
 import com.example.domain.model.ExportFormat
 import com.example.domain.model.PaperSizeOption
+import com.example.engine.PdfExporter
 import com.example.printing.LanPrinterManager
 import com.example.printing.OfficePrintAdapter
 import com.example.ui.components.AiTranslateResultDialog
-import com.example.ui.components.DirectPrintDialog
 import com.example.ui.components.FloatingMenuAction
 import com.example.ui.components.FloatingSelectionPopup
 import com.example.ui.components.FocalZoomTransform
+import com.example.ui.components.PrintPreviewDialog
 import com.example.ui.components.VisibleListItemSpan
 import com.example.ui.components.ZoomMath
 import com.example.ui.components.ZoomPercentReadout
@@ -1237,31 +1239,49 @@ fun PdfViewerScreen(
     }
 
     if (showPrintDialog && entity != null) {
-        val doc = entity!!
-        DirectPrintDialog(
+        val doc = entity ?: return
+        PrintPreviewDialog(
             docTitle = doc.title,
+            docType = DocType.PDF,
             defaultLandscape = false,
             defaultPaperSize = defaultPaperSize,
             savedPrinters = savedPrinters,
+            previewPdfProvider = { opts ->
+                withContext(Dispatchers.IO) {
+                    val bytes = repository.loadPdfBytes(doc)
+                    PdfExporter.applyPdfPrintLayout(context, bytes, opts)
+                }
+            },
             onDismiss = { showPrintDialog = false },
             onPrintSystem = { opts ->
                 scope.launch {
-                    val bytes = repository.loadPdfBytes(doc)
-                    OfficePrintAdapter.startSystemPrint(context, doc.title, landscape = opts.landscape) {
-                        bytes
+                    val raw = repository.loadPdfBytes(doc)
+                    val finalBytes = withContext(Dispatchers.IO) {
+                        PdfExporter.applyPdfPrintLayout(context, raw, opts)
+                    }
+                    OfficePrintAdapter.startSystemPrint(
+                        context,
+                        doc.title,
+                        landscape = opts.landscape,
+                        paperSize = opts.paperSize
+                    ) {
+                        finalBytes
                     }
                 }
             },
             onPrintLanPrinter = { printer, opts ->
                 scope.launch {
-                    val bytes = repository.loadPdfBytes(doc)
+                    val raw = repository.loadPdfBytes(doc)
+                    val finalBytes = withContext(Dispatchers.IO) {
+                        PdfExporter.applyPdfPrintLayout(context, raw, opts)
+                    }
                     val (_, msg) = lanPrinterManager.sendDirectPrintJob(
                         host = printer.host,
                         port = printer.port,
                         protocol = printer.protocol,
                         jobName = doc.title,
                         copies = opts.copies,
-                        pdfBytes = bytes
+                        pdfBytes = finalBytes
                     )
                     snackbarHostState.showSnackbar(msg)
                 }

@@ -61,8 +61,8 @@ import com.example.data.local.DocumentEntity
 import com.example.domain.model.DocType
 import com.example.domain.model.ThemePreference
 import com.example.ui.components.CreateDocumentDialog
-import com.example.ui.components.DirectPrintDialog
 import com.example.ui.components.ExportDocumentDialog
+import com.example.ui.components.PrintPreviewDialog
 import com.example.ui.components.RenameDocumentDialog
 import com.example.ui.screens.DocumentScannerScreen
 import com.example.ui.screens.ExcelEditorScreen
@@ -218,6 +218,7 @@ private fun OfficeAppShell(
     var exportDocTarget by remember { mutableStateOf<DocumentEntity?>(null) }
     var printDocTarget by remember { mutableStateOf<DocumentEntity?>(null) }
     var pendingSafExportPair by remember { mutableStateOf<Pair<DocumentEntity, com.example.domain.model.ExportFormat>?>(null) }
+    var exportFitToOnePage by remember { mutableStateOf(false) }
     var pendingCreateRequest by remember { mutableStateOf<Triple<DocType, String, String>?>(null) }
 
     fun navigateToEditor(
@@ -297,7 +298,7 @@ private fun OfficeAppShell(
             val (doc, format) = pair
             when (doc.type) {
                 DocType.WORD -> viewModel.exportWordDocumentToUri(doc, format, uri)
-                DocType.EXCEL -> viewModel.exportExcelDocumentToUri(doc, format, uri)
+                DocType.EXCEL -> viewModel.exportExcelDocumentToUri(doc, format, uri, exportFitToOnePage)
                 DocType.PDF -> viewModel.exportPdfDocumentToUri(doc, uri)
             }
         }
@@ -486,10 +487,13 @@ private fun OfficeAppShell(
                             onSaveDiscoveredPrinter = viewModel::saveDiscoveredPrinter,
                             onSetDefaultPrinter = viewModel::setDefaultPrinter,
                             onDeletePrinter = viewModel::deletePrinter,
-                            onSystemPrint = { doc -> viewModel.printDocumentWithSystem(context, doc) },
-                            onDirectPrintToSaved = { doc, printer ->
-                                viewModel.printDocumentToPrinter(doc, printer)
+                            onSystemPrint = { doc, fitOnePage ->
+                                viewModel.printDocumentWithSystem(context, doc, fitToOnePage = fitOnePage)
                             },
+                            onDirectPrintToSaved = { doc, printer, fitOnePage ->
+                                viewModel.printDocumentToPrinter(doc, printer, fitToOnePage = fitOnePage)
+                            },
+                            onOpenPrintPreview = { doc -> printDocTarget = doc },
                             onBack = { navController.popBackStack() }
                         )
                     }
@@ -521,10 +525,13 @@ private fun OfficeAppShell(
                             onSaveDiscoveredPrinter = viewModel::saveDiscoveredPrinter,
                             onSetDefaultPrinter = viewModel::setDefaultPrinter,
                             onDeletePrinter = viewModel::deletePrinter,
-                            onSystemPrint = { doc -> viewModel.printDocumentWithSystem(context, doc) },
-                            onDirectPrintToSaved = { doc, printer ->
-                                viewModel.printDocumentToPrinter(doc, printer)
+                            onSystemPrint = { doc, fitOnePage ->
+                                viewModel.printDocumentWithSystem(context, doc, fitToOnePage = fitOnePage)
                             },
+                            onDirectPrintToSaved = { doc, printer, fitOnePage ->
+                                viewModel.printDocumentToPrinter(doc, printer, fitToOnePage = fitOnePage)
+                            },
+                            onOpenPrintPreview = { doc -> printDocTarget = doc },
                             onNotifyMessage = viewModel::emitMessage
                         )
                     }
@@ -692,6 +699,8 @@ private fun OfficeAppShell(
     exportDocTarget?.let { target ->
         ExportDocumentDialog(
             docType = target.type,
+            fitToOnePage = exportFitToOnePage,
+            onFitToOnePageChange = { exportFitToOnePage = it },
             onDismiss = { exportDocTarget = null },
             onExportSaveToDevice = { format ->
                 exportDocTarget = null
@@ -706,15 +715,24 @@ private fun OfficeAppShell(
     }
 
     printDocTarget?.let { target ->
-        DirectPrintDialog(
+        var sheetNames by remember(target.id) { mutableStateOf<List<String>>(emptyList()) }
+        LaunchedEffect(target.id) {
+            if (target.type == DocType.EXCEL) {
+                sheetNames = viewModel.loadExcelSheetNames(target)
+            }
+        }
+        PrintPreviewDialog(
             docTitle = target.title,
+            docType = target.type,
             defaultLandscape = target.type == DocType.EXCEL,
             defaultPaperSize = securitySettings.defaultPaperSize,
             savedPrinters = savedPrinters,
+            excelSheetNames = sheetNames,
+            previewPdfProvider = { opts -> viewModel.buildPrintPreviewPdf(context, target, opts) },
             onDismiss = { printDocTarget = null },
-            onPrintSystem = { _ -> viewModel.printDocumentWithSystem(context, target) },
+            onPrintSystem = { opts -> viewModel.printDocumentWithSystem(context, target, opts) },
             onPrintLanPrinter = { printer, opts ->
-                viewModel.printDocumentToPrinter(target, printer, opts.copies)
+                viewModel.printDocumentToPrinter(target, printer, opts.copies, opts)
             },
             onOpenPrintCenter = {
                 printDocTarget = null

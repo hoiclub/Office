@@ -40,6 +40,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -61,6 +62,7 @@ import com.example.R
 import com.example.data.local.DocumentEntity
 import com.example.data.local.PrinterEntity
 import com.example.domain.model.DiscoveredPrinter
+import com.example.domain.model.DocType
 import com.example.domain.model.PrinterProtocol
 import com.example.domain.model.WifiDirectPeer
 import com.example.printing.LanPrinterManager
@@ -88,8 +90,9 @@ fun PrintCenterScreen(
     onSaveDiscoveredPrinter: (DiscoveredPrinter) -> Unit,
     onSetDefaultPrinter: (String) -> Unit,
     onDeletePrinter: (String) -> Unit,
-    onSystemPrint: (DocumentEntity) -> Unit,
-    onDirectPrintToSaved: (DocumentEntity, PrinterEntity) -> Unit,
+    onSystemPrint: (DocumentEntity, Boolean) -> Unit,
+    onDirectPrintToSaved: (DocumentEntity, PrinterEntity, Boolean) -> Unit,
+    onOpenPrintPreview: ((DocumentEntity) -> Unit)? = null,
     modifier: Modifier = Modifier,
     applyStatusBarsPadding: Boolean = true,
     onBack: (() -> Unit)? = null
@@ -98,6 +101,7 @@ fun PrintCenterScreen(
     var selectedDocId by remember(documents) {
         mutableStateOf(documents.firstOrNull()?.id)
     }
+    var fitExcelToOnePage by remember { mutableStateOf(false) }
     val selectedDoc = documents.firstOrNull { it.id == selectedDocId } ?: documents.firstOrNull()
 
     var manualName by remember { mutableStateOf("Máy in văn phòng") }
@@ -222,16 +226,73 @@ fun PrintCenterScreen(
                                     )
                                 }
                             }
-                            Button(
-                                onClick = { selectedDoc?.let(onSystemPrint) },
-                                enabled = selectedDoc != null,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("print_center_system_print_btn")
-                            ) {
-                                Icon(Icons.Rounded.LocalPrintshop, contentDescription = null)
-                                Spacer(Modifier.width(8.dp))
-                                Text("In qua Dịch vụ in Android (Mopria / Wi-Fi)")
+                            if (selectedDoc?.type == DocType.EXCEL) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { fitExcelToOnePage = !fitExcelToOnePage }
+                                        .padding(vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Thu gọn Excel vào 1 trang giấy",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                        Text(
+                                            text = "Tự co tỷ lệ toàn bộ bảng tính vừa khít 1 trang",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    Switch(
+                                        checked = fitExcelToOnePage,
+                                        onCheckedChange = { fitExcelToOnePage = it },
+                                        modifier = Modifier.testTag("print_center_fit_one_page_switch")
+                                    )
+                                }
+                            }
+                            if (onOpenPrintPreview != null && selectedDoc != null) {
+                                Button(
+                                    onClick = { onOpenPrintPreview(selectedDoc) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("print_center_preview_btn")
+                                ) {
+                                    Icon(Icons.Rounded.Visibility, contentDescription = null)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Chọn vùng in & Xem trước bố cục")
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        onSystemPrint(selectedDoc, selectedDoc.type == DocType.EXCEL && fitExcelToOnePage)
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("print_center_system_print_btn")
+                                ) {
+                                    Icon(Icons.Rounded.LocalPrintshop, contentDescription = null)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("In nhanh qua Dịch vụ in Android")
+                                }
+                            } else {
+                                Button(
+                                    onClick = {
+                                        selectedDoc?.let { doc ->
+                                            onSystemPrint(doc, doc.type == DocType.EXCEL && fitExcelToOnePage)
+                                        }
+                                    },
+                                    enabled = selectedDoc != null,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("print_center_system_print_btn")
+                                ) {
+                                    Icon(Icons.Rounded.LocalPrintshop, contentDescription = null)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("In qua Dịch vụ in Android (Mopria / Wi-Fi)")
+                                }
                             }
                         }
                     }
@@ -531,7 +592,13 @@ fun PrintCenterScreen(
                             }
                             if (selectedDoc != null) {
                                 Button(
-                                    onClick = { onDirectPrintToSaved(selectedDoc, printer) },
+                                    onClick = {
+                                        onDirectPrintToSaved(
+                                            selectedDoc,
+                                            printer,
+                                            selectedDoc.type == DocType.EXCEL && fitExcelToOnePage
+                                        )
+                                    },
                                     modifier = Modifier.testTag("direct_print_${printer.id}")
                                 ) {
                                     Text("In")

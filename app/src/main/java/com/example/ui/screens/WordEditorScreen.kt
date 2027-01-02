@@ -118,11 +118,12 @@ import com.example.domain.model.WordImage
 import com.example.domain.model.WordParagraph
 import com.example.domain.model.WordTable
 import com.example.domain.model.WordTableCell
+import com.example.engine.PdfExporter
 import com.example.ui.components.AiTranslateResultDialog
-import com.example.ui.components.DirectPrintDialog
 import com.example.ui.components.ExportDocumentDialog
 import com.example.ui.components.FocalZoomTransform
 import com.example.ui.components.OfficeTextToolbarController
+import com.example.ui.components.PrintPreviewDialog
 import com.example.ui.components.VisibleListItemSpan
 import com.example.ui.components.WordTextToolbarOverlay
 import com.example.ui.components.ZoomMath
@@ -890,11 +891,17 @@ fun WordEditorScreen(
     }
 
     if (showPrintDialog) {
-        DirectPrintDialog(
+        PrintPreviewDialog(
             docTitle = state.document.title,
+            docType = DocType.WORD,
             defaultLandscape = false,
             defaultPaperSize = defaultPaperSize,
             savedPrinters = savedPrinters,
+            previewPdfProvider = { opts ->
+                withContext(Dispatchers.IO) {
+                    PdfExporter.exportWordToPdfBytesWithRange(context, state.document, opts)
+                }
+            },
             onDismiss = { showPrintDialog = false },
             onPrintSystem = { opts -> viewModel.printWithSystem(context, opts) },
             onPrintLanPrinter = { printer, opts -> viewModel.printToLanPrinter(printer, opts) },

@@ -136,14 +136,16 @@ import com.example.domain.model.ExcelSheet
 import com.example.domain.model.ExportFormat
 import com.example.domain.model.MergedCellRange
 import com.example.domain.model.PaperSizeOption
+import com.example.domain.model.PrintOptions
 import com.example.domain.model.TextAlignType
 import com.example.engine.FormulaEvaluator
-import com.example.ui.components.DirectPrintDialog
+import com.example.engine.PdfExporter
 import com.example.ui.components.ExcelGridMath
 import com.example.ui.components.ExportDocumentDialog
 import com.example.ui.components.FloatingMenuAction
 import com.example.ui.components.FloatingSelectionPopup
 import com.example.ui.components.FocalZoomTransform
+import com.example.ui.components.PrintPreviewDialog
 import com.example.ui.components.SelectionHandleKind
 import com.example.ui.components.ZoomMath
 import com.example.ui.components.ZoomPercentReadout
@@ -153,10 +155,12 @@ import com.example.ui.components.twoFingerPinchZoom
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.OfficeEmerald
 import com.example.ui.viewmodel.ExcelEditorViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.roundToInt
 import com.example.ui.theme.OfficeIcons as Icons
@@ -375,6 +379,7 @@ fun ExcelEditorScreen(
     var showPrintDialog by remember { mutableStateOf(false) }
     var showUnsavedExitDialog by remember { mutableStateOf(false) }
     var pendingExportFormat by remember { mutableStateOf(ExportFormat.PDF) }
+    var exportFitToOnePage by remember { mutableStateOf(false) }
     var overflowMenu by remember { mutableStateOf(false) }
 
     var showRowColAdjustDialog by remember { mutableStateOf(false) }
@@ -406,7 +411,15 @@ fun ExcelEditorScreen(
         contract = ActivityResultContracts.CreateDocument("*/*")
     ) { uri ->
         if (uri != null) {
-            viewModel.exportToUri(uri, pendingExportFormat)
+            viewModel.exportToUri(
+                uri,
+                pendingExportFormat,
+                PrintOptions(
+                    paperSize = defaultPaperSize,
+                    landscape = true,
+                    fitToOnePage = exportFitToOnePage
+                )
+            )
         }
     }
 
@@ -1764,6 +1777,8 @@ fun ExcelEditorScreen(
     if (showExportDialog) {
         ExportDocumentDialog(
             docType = DocType.EXCEL,
+            fitToOnePage = exportFitToOnePage,
+            onFitToOnePageChange = { exportFitToOnePage = it },
             onDismiss = { showExportDialog = false },
             onExportSaveToDevice = { format ->
                 pendingExportFormat = format
@@ -1778,11 +1793,20 @@ fun ExcelEditorScreen(
     }
 
     if (showPrintDialog) {
-        DirectPrintDialog(
+        PrintPreviewDialog(
             docTitle = state.workbook.title,
+            docType = DocType.EXCEL,
             defaultLandscape = true,
             defaultPaperSize = defaultPaperSize,
             savedPrinters = savedPrinters,
+            excelSheetNames = state.workbook.sheets.map { it.name },
+            initialSheetIndex = state.activeSheetIndex,
+            activeSelection = state.selectionRange,
+            previewPdfProvider = { opts ->
+                withContext(Dispatchers.IO) {
+                    PdfExporter.exportExcelToPdfBytes(state.workbook, opts)
+                }
+            },
             onDismiss = { showPrintDialog = false },
             onPrintSystem = { opts -> viewModel.printWithSystem(context, opts) },
             onPrintLanPrinter = { printer, opts -> viewModel.printToLanPrinter(printer, opts) },

@@ -361,12 +361,22 @@ class OfficeViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun exportExcelDocumentToUri(entity: DocumentEntity, format: ExportFormat, uri: Uri) {
+    fun exportExcelDocumentToUri(
+        entity: DocumentEntity,
+        format: ExportFormat,
+        uri: Uri,
+        fitToOnePage: Boolean = false
+    ) {
         viewModelScope.launch {
             runCatching {
                 val wb = repository.loadExcelWorkbook(entity)
                 val paper = securitySettings.value.defaultPaperSize
-                repository.exportExcelToUri(wb, format, uri, PrintOptions(paperSize = paper, landscape = true)).getOrThrow()
+                repository.exportExcelToUri(
+                    wb,
+                    format,
+                    uri,
+                    PrintOptions(paperSize = paper, landscape = true, fitToOnePage = fitToOnePage)
+                ).getOrThrow()
             }.onSuccess {
                 _events.emit("Đã xuất tệp ${format.label} thành công")
             }.onFailure {
@@ -402,29 +412,82 @@ class OfficeViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun printDocumentWithSystem(context: Context, entity: DocumentEntity) {
+    suspend fun loadExcelSheetNames(entity: DocumentEntity): List<String> = withContext(Dispatchers.IO) {
+        if (entity.type != DocType.EXCEL) return@withContext emptyList()
+        runCatching {
+            repository.loadExcelWorkbook(entity).sheets.map { it.name }
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun buildPrintPreviewPdf(
+        context: Context,
+        entity: DocumentEntity,
+        options: PrintOptions
+    ): ByteArray = withContext(Dispatchers.IO) {
+        when (entity.type) {
+            DocType.WORD -> {
+                val model = repository.loadWordDocument(entity)
+                PdfExporter.exportWordToPdfBytesWithRange(context, model, options)
+            }
+            DocType.EXCEL -> {
+                val wb = repository.loadExcelWorkbook(entity)
+                PdfExporter.exportExcelToPdfBytes(wb, options)
+            }
+            DocType.PDF -> {
+                val pdfBytes = repository.loadPdfBytes(entity)
+                PdfExporter.applyPdfPrintLayout(context, pdfBytes, options)
+            }
+        }
+    }
+
+    fun printDocumentWithSystem(
+        context: Context,
+        entity: DocumentEntity,
+        options: PrintOptions? = null,
+        fitToOnePage: Boolean = false
+    ) {
         viewModelScope.launch {
             runCatching {
                 val paper = securitySettings.value.defaultPaperSize
                 when (entity.type) {
                     DocType.WORD -> {
                         val model = repository.loadWordDocument(entity)
-                        val options = PrintOptions(paperSize = paper, landscape = false)
-                        OfficePrintAdapter.startSystemPrint(context, entity.title, landscape = false) {
-                            PdfExporter.exportWordToPdfBytes(model, options)
+                        val resolved = options ?: PrintOptions(paperSize = paper, landscape = false)
+                        OfficePrintAdapter.startSystemPrint(
+                            context,
+                            entity.title,
+                            landscape = resolved.landscape,
+                            paperSize = resolved.paperSize
+                        ) {
+                            PdfExporter.exportWordToPdfBytesWithRange(context, model, resolved)
                         }
                     }
                     DocType.EXCEL -> {
                         val wb = repository.loadExcelWorkbook(entity)
-                        val options = PrintOptions(paperSize = paper, landscape = true)
-                        OfficePrintAdapter.startSystemPrint(context, entity.title, landscape = true) {
-                            PdfExporter.exportExcelToPdfBytes(wb, options)
+                        val resolved = options ?: PrintOptions(
+                            paperSize = paper,
+                            landscape = true,
+                            fitToOnePage = fitToOnePage
+                        )
+                        OfficePrintAdapter.startSystemPrint(
+                            context,
+                            entity.title,
+                            landscape = resolved.landscape,
+                            paperSize = resolved.paperSize
+                        ) {
+                            PdfExporter.exportExcelToPdfBytes(wb, resolved)
                         }
                     }
                     DocType.PDF -> {
                         val pdfBytes = repository.loadPdfBytes(entity)
-                        OfficePrintAdapter.startSystemPrint(context, entity.title, landscape = false) {
-                            pdfBytes
+                        val resolved = options ?: PrintOptions(paperSize = paper, landscape = false)
+                        OfficePrintAdapter.startSystemPrint(
+                            context,
+                            entity.title,
+                            landscape = resolved.landscape,
+                            paperSize = resolved.paperSize
+                        ) {
+                            PdfExporter.applyPdfPrintLayout(context, pdfBytes, resolved)
                         }
                     }
                 }
@@ -434,23 +497,42 @@ class OfficeViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun printDocumentToPrinter(entity: DocumentEntity, printer: PrinterEntity, copies: Int = 1) {
+    fun printDocumentToPrinter(
+        entity: DocumentEntity,
+        printer: PrinterEntity,
+        copies: Int = 1,
+        options: PrintOptions? = null,
+        fitToOnePage: Boolean = false
+    ) {
         viewModelScope.launch {
             _isPrinterBusy.value = true
             _printerTestStatus.value = "Đang chuẩn bị bản in PDF và truyền tới ${printer.name}..."
             runCatching {
+                val appContext = getApplication<Application>()
                 val paper = securitySettings.value.defaultPaperSize
+                val effectiveCopies = options?.copies ?: copies
                 val pdfBytes = withContext(Dispatchers.IO) {
                     when (entity.type) {
                         DocType.WORD -> {
                             val model = repository.loadWordDocument(entity)
-                            PdfExporter.exportWordToPdfBytes(model, PrintOptions(paperSize = paper, landscape = false))
+                            val resolved = options ?: PrintOptions(paperSize = paper, landscape = false, copies = effectiveCopies)
+                            PdfExporter.exportWordToPdfBytesWithRange(appContext, model, resolved)
                         }
                         DocType.EXCEL -> {
                             val wb = repository.loadExcelWorkbook(entity)
-                            PdfExporter.exportExcelToPdfBytes(wb, PrintOptions(paperSize = paper, landscape = true))
+                            val resolved = options ?: PrintOptions(
+                                paperSize = paper,
+                                landscape = true,
+                                copies = effectiveCopies,
+                                fitToOnePage = fitToOnePage
+                            )
+                            PdfExporter.exportExcelToPdfBytes(wb, resolved)
                         }
-                        DocType.PDF -> repository.loadPdfBytes(entity)
+                        DocType.PDF -> {
+                            val raw = repository.loadPdfBytes(entity)
+                            val resolved = options ?: PrintOptions(paperSize = paper, landscape = false, copies = effectiveCopies)
+                            PdfExporter.applyPdfPrintLayout(appContext, raw, resolved)
+                        }
                     }
                 }
                 lanPrinterManager.sendDirectPrintJob(
@@ -458,7 +540,7 @@ class OfficeViewModel(application: Application) : AndroidViewModel(application) 
                     port = printer.port,
                     protocol = printer.protocol,
                     jobName = entity.title,
-                    copies = copies,
+                    copies = effectiveCopies,
                     pdfBytes = pdfBytes
                 )
             }.onSuccess { (ok, msg) ->
